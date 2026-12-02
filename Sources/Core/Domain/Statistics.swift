@@ -22,7 +22,7 @@ struct SessionStat: Identifiable {
     var totals = Totals()
     /// Cost reported by Claude Code itself, when the status line saw this session.
     var official: Double?
-    /// Context filled on the last main-thread turn, and the model's window.
+    /// Context filled on the last main-thread turn, and the tokens at which Claude Code compacts the session.
     var lastContext = 0
     var contextWindow = 1_000_000
     var lastModel = ""

@@ -467,13 +467,14 @@ final class UsageStore {
             }
         }
 
-        // Context is measured against the window at which Claude Code compacts, read from its configuration.
+        // Context is measured against the point at which Claude Code compacts the session, read from its configuration.
         var compactWindows = CompactWindows()
         for i in sessions.indices where !sessions[i].lastModel.isEmpty {
             let model = sessions[i].lastModel
-            sessions[i].contextWindow = compactWindows.window(model: model, project: sessions[i].info.project,
-                                                              modelWindow: model.contains("haiku-4-5") ? 200_000 : 1_000_000)
+            sessions[i].contextWindow = compactWindows.threshold(session: sessions[i].info.id, model: model, project: sessions[i].info.project,
+                                                                 modelWindow: model.contains("haiku-4-5") ? 200_000 : 1_000_000)
         }
+        compactWindows.save()
 
         let official = OfficialCosts.all()
         for i in sessions.indices {
