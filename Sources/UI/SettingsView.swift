@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage("notify.quota") private var nQuota = true
     @AppStorage("notify.reset") private var nReset = true
     @AppStorage("notify.digest") private var nDigest = true
+    @AppStorage("notify.update") private var nUpdate = true
     @AppStorage("digest.hour") private var digestHour = 18
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
@@ -42,6 +43,7 @@ struct SettingsView: View {
                 Toggle("Contexte proche de la compaction (85 %)", isOn: $nContext)
                 Toggle("Limites du forfait (seuil et rythme d’épuisement)", isOn: $nQuota)
                 Toggle("Réinitialisation des limites (session, semaine, modèles)", isOn: $nReset)
+                Toggle("Nouvelle version de My Claude Code", isOn: $nUpdate)
                 Toggle("Bilan de la journée", isOn: $nDigest)
                 if nDigest {
                     LabeledContent("Heure du bilan") {

@@ -3,13 +3,15 @@ import Observation
 
 /// Something that needs the user: a session finished or waiting, a context about to compact, a quota at risk.
 struct AttentionItem: Identifiable, Equatable {
-    enum Kind: Int { case waiting, finished, context, quota, reset, digest }
+    enum Kind: Int { case waiting, finished, context, quota, reset, digest, update }
     let id: String
     let kind: Kind
     let sessionID: String?
     let title: String
     let detail: String
     let date: Date
+    /// A page the notification opens when clicked (a new release).
+    var link: URL? = nil
 }
 
 /// Watches live sessions, contexts and quotas; feeds the in-app "À traiter" card (no macOS notifications).
@@ -164,6 +166,38 @@ final class AttentionCenter {
                           title: "Bilan de la journée", detail: lines.joined(separator: "\n"), date: now), show: "notify.digest")
     }
 
+    // MARK: Updates
+
+    @ObservationIgnored private var updateTimer: Timer?
+
+    /// Checks GitHub for a newer release now, then every 6 hours.
+    func startUpdateChecks() {
+        checkUpdate()
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in
+            Task { @MainActor in AttentionCenter.shared.checkUpdate() }
+        }
+    }
+
+    private func checkUpdate() {
+        guard Self.enabled("notify.update") else { return }
+        UpdateCheck.latest { release in
+            Task { @MainActor in AttentionCenter.shared.observeUpdate(release) }
+        }
+    }
+
+    /// One item per newer version; a version the user cleared is not told again, even after a restart.
+    private func observeUpdate(_ release: UpdateCheck.Release?) {
+        guard let release else { return }
+        let current = UpdateCheck.current
+        guard UpdateCheck.isNewer(release.version, than: current) else { remove { $0.kind == .update }; return }
+        let key = "update-\(release.version)"
+        guard UserDefaults.standard.string(forKey: "update.dismissed") != key else { return }
+        remove { $0.kind == .update && $0.id != key }
+        add(AttentionItem(id: key, kind: .update, sessionID: nil, title: "Nouvelle version \(release.version) disponible",
+                          detail: "vous avez la \(current) · cliquez pour voir la release sur GitHub", date: Date(), link: release.url),
+            show: "notify.update")
+    }
+
     // MARK: Items
 
     /// Sample items for render checks (no notification).
@@ -180,6 +214,7 @@ final class AttentionCenter {
 
     func clearAll() {
         dismissed.formUnion(items.map(\.id))
+        if let u = items.first(where: { $0.kind == .update }) { UserDefaults.standard.set(u.id, forKey: "update.dismissed") }
         items.removeAll()
         PanelController.shared.refreshButton()
     }
@@ -194,6 +229,7 @@ final class AttentionCenter {
 
     func dismiss(_ item: AttentionItem) {
         dismissed.insert(item.id)
+        if item.kind == .update { UserDefaults.standard.set(item.id, forKey: "update.dismissed") }
         items.removeAll { $0.id == item.id }
         PanelController.shared.refreshButton()
     }
@@ -202,7 +238,7 @@ final class AttentionCenter {
         guard Self.enabled(key), !dismissed.contains(item.id) else { return }
         if let i = items.firstIndex(where: { $0.id == item.id }) {
             // Same alert, fresher wording (e.g. a percentage that moved): update in place.
-            if items[i].title != item.title || items[i].detail != item.detail { items[i] = AttentionItem(id: item.id, kind: item.kind, sessionID: item.sessionID, title: item.title, detail: item.detail, date: items[i].date) }
+            if items[i].title != item.title || items[i].detail != item.detail { items[i] = AttentionItem(id: item.id, kind: item.kind, sessionID: item.sessionID, title: item.title, detail: item.detail, date: items[i].date, link: item.link) }
             return
         }
         // One live item per session and kind.

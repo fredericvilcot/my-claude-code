@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// The app's notification center (session finished, waiting for you, context nearly full, quota at risk, evening
 /// summary). A surface of its own, opened from the bell in the header, or detached as a floating window.
@@ -145,7 +146,7 @@ struct NotificationRow: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if session != nil { open() } }
+        .onTapGesture { if session != nil { open() } else if item.link != nil { openLink() } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { Button("Effacer") { center.dismiss(item) } }
     }
@@ -162,6 +163,7 @@ struct NotificationRow: View {
         case .quota: ("chart.line.downtrend.xyaxis", .red)
         case .reset: ("arrow.counterclockwise.circle.fill", .green)
         case .digest: ("moon.stars.fill", .indigo)
+        case .update: ("arrow.down.circle.fill", .blue)
         }
     }
 
@@ -179,6 +181,13 @@ struct NotificationRow: View {
         if !PanelController.shared.isOpen { PanelController.shared.openPanel() }
         NotificationCenter.default.post(name: .closeOverlays, object: nil)
         NotificationCenter.default.post(name: .openSession, object: session.index)
+    }
+
+    /// Opens the notification's page (a new release on GitHub) and clears it.
+    private func openLink() {
+        guard let link = item.link else { return }
+        NSWorkspace.shared.open(link)
+        withAnimation(.snappy) { center.dismiss(item) }
     }
 
     private func compact() {

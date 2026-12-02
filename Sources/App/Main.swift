@@ -10,7 +10,7 @@ enum MyClaudeCodeMain {
     static func main() {
         UserDefaults.standard.register(defaults: ["refreshInterval": 15.0, "menuBarStyle": "both",
                                                   "alertThreshold": 70.0, "usagePollInterval": 60.0, "notify.finished": true, "notify.waiting": true,
-                                                  "notify.context": true, "notify.quota": true, "notify.reset": true, "notify.digest": true])
+                                                  "notify.context": true, "notify.quota": true, "notify.reset": true, "notify.digest": true, "notify.update": true])
         if CommandLine.arguments.contains("--dump") {
             let c = UsageCache()
             _ = c
@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClaudeCodeLink.refreshScriptIfNeeded()
         PanelController.shared.install()
         UsageStore.shared.start()
-        Task { @MainActor in AttentionCenter.shared.startDigest() }
+        Task { @MainActor in AttentionCenter.shared.startDigest(); AttentionCenter.shared.startUpdateChecks() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MiniWindows.shared.restore() }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             let path = CommandLine.arguments[i + 1]
