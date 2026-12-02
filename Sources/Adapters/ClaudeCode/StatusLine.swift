@@ -78,18 +78,28 @@ enum ClaudeCodeLink {
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
     }
 
-    /// Exact context reported by the status line, per session id (last 24 h).
-    static func sessionContexts() -> [String: (percent: Double, date: Date)] {
+    /// Exact context reported by the status line, in tokens, per session id (last 24 h).
+    /// Tokens rather than Claude Code's percentage: that one is of the model's whole window, not of the
+    /// (often lower) window at which it compacts.
+    static func sessionContexts() -> [String: (tokens: Int, date: Date)] {
         let dir = PlanUsage.directory.appendingPathComponent("sessions")
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        var out: [String: (Double, Date)] = [:]
+        var out: [String: (Int, Date)] = [:]
         for url in files where url.pathExtension == "json" {
             guard let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                   Date().timeIntervalSince(date) < 86400,
                   let data = try? Data(contentsOf: url),
                   let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                  let pct = ((root["context_window"] as? [String: Any])?["used_percentage"] as? NSNumber)?.doubleValue else { continue }
-            out[url.deletingPathExtension().lastPathComponent] = (pct, date)
+                  let ctx = root["context_window"] as? [String: Any] else { continue }
+            let tokens: Int
+            if let u = ctx["current_usage"] as? [String: Any] {
+                tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]
+                    .reduce(0) { $0 + ((u[$1] as? NSNumber)?.intValue ?? 0) }
+            } else if let pct = (ctx["used_percentage"] as? NSNumber)?.doubleValue,
+                      let size = (ctx["context_window_size"] as? NSNumber)?.doubleValue {
+                tokens = Int(pct / 100 * size)
+            } else { continue }
+            out[url.deletingPathExtension().lastPathComponent] = (tokens, date)
         }
         return out
     }

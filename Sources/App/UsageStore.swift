@@ -43,7 +43,7 @@ final class UsageStore {
     var plan: PlanUsage?
     var link = ClaudeCodeLink.state
     var claude = ClaudeStatus()
-    var exactContexts: [String: (percent: Double, date: Date)] = [:]
+    var exactContexts: [String: (tokens: Int, date: Date)] = [:]
     var mcp: McpInventory?
     var live: [String: LiveSession] = [:]
     /// Bumped when a background transcript computation (titles, activity) lands.
@@ -84,7 +84,9 @@ final class UsageStore {
     }
 
     func context(of s: SessionStat) -> (fraction: Double, exact: Bool) {
-        if let e = exactContexts[s.info.id], e.date.timeIntervalSince1970 >= s.info.last - 120 { return (e.percent / 100, true) }
+        if let e = exactContexts[s.info.id], e.date.timeIntervalSince1970 >= s.info.last - 120, s.contextWindow > 0 {
+            return (Double(e.tokens) / Double(s.contextWindow), true)
+        }
         return (s.contextFraction, false)
     }
     @ObservationIgnored private var statusTimer: Timer?
@@ -444,7 +446,6 @@ final class UsageStore {
             if r.sc != true {
                 sessions[r.s].lastContext = r.context
                 sessions[r.s].lastModel = model
-                sessions[r.s].contextWindow = model.contains("haiku-4-5") ? 200_000 : 1_000_000
             }
             sessions[r.s].models[model, default: 0] += cost.total
 
@@ -464,6 +465,14 @@ final class UsageStore {
             } else {
                 windows.append(WindowStat(start: date, cost: cost.total, tokens: r.tokens))
             }
+        }
+
+        // Context is measured against the window at which Claude Code compacts, read from its configuration.
+        var compactWindows = CompactWindows()
+        for i in sessions.indices where !sessions[i].lastModel.isEmpty {
+            let model = sessions[i].lastModel
+            sessions[i].contextWindow = compactWindows.window(model: model, project: sessions[i].info.project,
+                                                              modelWindow: model.contains("haiku-4-5") ? 200_000 : 1_000_000)
         }
 
         let official = OfficialCosts.all()
