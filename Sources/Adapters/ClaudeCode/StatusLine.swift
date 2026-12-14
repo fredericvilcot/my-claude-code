@@ -11,26 +11,44 @@ extension PlanUsage {
 
     static var snapshotURL: URL { directory.appendingPathComponent("statusline.json") }
 
+    /// The quota figures of all sessions, not only of the one that last wrote `statusline.json`: every session writes
+    /// the figures of its own last request, so an idle session keeps rewriting old ones (5 % right after another
+    /// session wrote 28 %). Within one window usage only grows: the highest figure of the latest window is the
+    /// freshest one.
     static func load() -> PlanUsage? {
         let url = snapshotURL
         guard let data = try? Data(contentsOf: url),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-        var usage = PlanUsage(updatedAt: date)
         if let id = root["session_id"] as? String, let cost = (root["cost"] as? [String: Any])?["total_cost_usd"] as? NSNumber {
             OfficialCosts.record(session: id, cost: cost.doubleValue)
         }
-        if let limits = root["rate_limits"] as? [String: Any] {
-            func window(_ key: String) -> Window? {
-                guard let w = limits[key] as? [String: Any],
+        let dir = directory.appendingPathComponent("sessions")
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        var readings = [(root, (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)]
+        for file in files where file.pathExtension == "json" {
+            guard let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  Date().timeIntervalSince(date) < 86400,
+                  let data = try? Data(contentsOf: file),
+                  let r = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+            readings.append((r, date))
+        }
+        func best(_ key: String) -> (Window, Date)? {
+            let all: [(Window, Date)] = readings.compactMap { r, date in
+                guard let w = (r["rate_limits"] as? [String: Any])?[key] as? [String: Any],
                       let pct = (w["used_percentage"] as? NSNumber)?.doubleValue,
                       let reset = (w["resets_at"] as? NSNumber)?.doubleValue else { return nil }
                 let win = Window(usedPercent: pct, resetsAt: Date(timeIntervalSince1970: reset), kind: key == "five_hour" ? .session : .week)
-                return win.expired ? nil : win
+                return win.expired ? nil : (win, date)
             }
-            usage.session = window("five_hour")
-            usage.week = window("seven_day")
+            guard let latest = all.map(\.0.resetsAt).max() else { return nil }
+            return all.filter { latest.timeIntervalSince($0.0.resetsAt) < 600 }
+                .max { ($0.0.usedPercent, $0.1) < ($1.0.usedPercent, $1.1) }
         }
+        let session = best("five_hour"), week = best("seven_day")
+        let lineDate = readings[0].1
+        var usage = PlanUsage(updatedAt: [session?.1, week?.1].compactMap { $0 }.max() ?? lineDate)
+        usage.session = session?.0
+        usage.week = week?.0
         return usage
     }
 }

@@ -117,11 +117,12 @@ final class UsageStore {
     }
 
     /// Runs `claude -p /usage` in the background; reschedules itself with the chosen interval.
-    /// Runs `claude -p /usage` (a Claude Code process: not free). The periodic poll is skipped while the status line
-    /// is fresh (an open session refreshes the same figures for free); opening the panel always polls.
+    /// Runs `claude -p /usage` (a Claude Code process: not free). A fresh status line spares the periodic poll, but
+    /// only for 3 minutes: it carries the figures of its own sessions' last requests, not the usage of anything else
+    /// (`claude -p`, the desktop app, claude.ai, another machine), which only /usage sees. Opening the panel always polls.
     func pollUsage(periodic: Bool = false) {
         if periodic, !PanelController.shared.isOpen, let line = lastStatusLine, line.session != nil || line.week != nil,
-           Date().timeIntervalSince(line.updatedAt) < 120 { return }
+           Date().timeIntervalSince(line.updatedAt) < 120, Date().timeIntervalSince(lastPollEnd) < 180 { return }
         if polling, Date().timeIntervalSince(pollStarted) < 90 { return }
         // Opening the panel again right away: figures from less than 30 s ago are fresh (one process less).
         if !periodic, Date().timeIntervalSince(lastPollEnd) < 30 { return }
@@ -204,6 +205,7 @@ final class UsageStore {
     }
 
     @ObservationIgnored private var lastStatusLine: PlanUsage?
+    @ObservationIgnored private var lastLineDate: Date?
     @ObservationIgnored private var planInputs: (line: Date?, poll: Date?, minute: Int)?
 
     /// Every 5 s, but only recomputed when the status line file or the /usage figures changed (or once a minute,
@@ -214,7 +216,7 @@ final class UsageStore {
         let inputs = (line: lineDate, poll: lastPoll?.date, minute: Int(Date().timeIntervalSince1970 / 60))
         if let p = planInputs, p.line == inputs.line, p.poll == inputs.poll, p.minute == inputs.minute { return }
         planInputs = inputs
-        if lastStatusLine?.updatedAt != lineDate || lastStatusLine == nil { lastStatusLine = PlanUsage.load() }
+        if lastLineDate != lineDate || lastStatusLine == nil { lastStatusLine = PlanUsage.load(); lastLineDate = lineDate }
         plan = PlanUsage.merge(statusLine: lastStatusLine, poll: lastPoll)
         link = ClaudeCodeLink.state
         LimitAlerts.shared.evaluate(plan)
