@@ -34,10 +34,12 @@ enum UsagePoller {
         return parse(text)
     }
 
-    /// Parses lines such as "Current week (Fable): 41% used · resets Nov 23 at 5:59pm (Europe/Paris)".
+    /// Parses lines such as "Current week (Fable): 41% used · resets Nov 23 at 5:59pm (Europe/Paris)", including
+    /// those with progress segments between "used" and "resets" ("63% used · 1h 48m of 5h · resets …",
+    /// "56% used · day 7 of 7 · resets …").
     static func parse(_ text: String) -> Result {
         var result = Result()
-        let line = try! NSRegularExpression(pattern: #"^(Current [^:]+):\s*(\d+(?:\.\d+)?)%\s*used\s*·\s*resets\s+(.+?)\s*\(([^)]+)\)\s*$"#)
+        let line = try! NSRegularExpression(pattern: #"^(Current [^:]+):\s*(\d+(?:\.\d+)?)%\s*used\b.*?·\s*resets\s+(.+?)\s*\(([^)]+)\)\s*$"#)
         let tip = try! NSRegularExpression(pattern: #"^\s+(\d+)%\s+(.+)$"#)
         var inContributors = false
         for raw in text.components(separatedBy: "\n") {
