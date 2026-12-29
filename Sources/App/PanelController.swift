@@ -14,6 +14,8 @@ final class PanelController: NSObject, NSMenuDelegate {
     private var item: NSStatusItem?
     private var panel: FloatingPanel?
     private var outsideClickMonitor: Any?
+    /// Uptime of the last outside click that closed the panel (see `toggle`).
+    private var lastOutsideClick: TimeInterval = 0
 
     /// The panel is never ordered out: it stays rendered and up to date, just transparent and click-through,
     /// so opening it is instantaneous.
@@ -114,7 +116,16 @@ final class PanelController: NSObject, NSMenuDelegate {
         closePanel()
     }
 
+    /// macOS also reports clicks on our own status icon as "outside" clicks. Those belong to `toggle`: closing on
+    /// mouse down would make the action sent on mouse up open the panel again.
+    private var mouseIsOnIcon: Bool {
+        guard let frame = item?.button?.window?.frame else { return false }
+        return NSMouseInRect(NSEvent.mouseLocation, frame, false)
+    }
+
     @objc func toggle() {
+        // Same click as the one that just closed the panel (icon frame unknown, e.g. on another display).
+        if !isOpen, ProcessInfo.processInfo.systemUptime - lastOutsideClick < 0.5 { return }
         if isOpen, detached { panel?.orderFrontRegardless(); return }   // floating: its own buttons close/re-attach it
         if isOpen { closePanel(); return }
         if menuBarAutoHides { openAsMenu(byClick: true) } else { openPanel(byClick: true) }
@@ -325,8 +336,9 @@ final class PanelController: NSObject, NSMenuDelegate {
         item?.button?.highlight(true)
         UsageStore.shared.pollUsage()   // always show fresh /usage figures when opening
         AppActivity.shared.set(panel: true)
-        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            guard let self, !self.detached else { return }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            guard let self, !self.detached, !self.mouseIsOnIcon else { return }
+            self.lastOutsideClick = event.timestamp
             self.closePanel()
         }
     }
